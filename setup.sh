@@ -406,6 +406,57 @@ ensure_capture_deps() {
         fi
     done
 }
+# ─────────────────────────────────────────────
+# 6b. Gawk - required by camera probe scripts
+# ─────────────────────────────────────────────
+# probe_camera_info-{rk,rpi,rpi5}.sh hard-require gawk: they use gawk's 3-arg
+# match(str, regex, arr) and RS="" paragraph mode, neither of which mawk (the
+# Ubuntu/Debian default /usr/bin/awk) supports. Ubuntu 22.04 base images -
+# including the OrangePi 1.0.2 / RK 6.1 kernel image - ship only mawk, so on a
+# freshly-flashed board the probe script exits 1 immediately, the Web UI then
+# reports "No camera detected" even when the sensor is correctly bound at
+# /sys/bus/i2c/devices/<bus>-003b. Auto-install gawk here; fall back to a
+# visible manual hint when apt/sudo is unavailable.
+ensure_probe_deps() {
+    if command -v gawk &>/dev/null; then
+        info "gawk available (required by camera probe scripts)"
+        return 0
+    fi
+
+    echo ""
+    echo "--- Installing probe dependencies ---"
+
+    if ! command -v apt-get &>/dev/null; then
+        warn "apt-get not found; install gawk manually: sudo apt install gawk"
+        return 1
+    fi
+
+    local SUDO="sudo"
+    command -v sudo &>/dev/null || SUDO=""
+    if [ -z "$SUDO" ] && [ "$(id -u)" != "0" ]; then
+        warn "No sudo available and not root; install manually: sudo apt install gawk"
+        return 1
+    fi
+
+    echo "  Installing gawk (required for camera detection)..."
+    # Keep stdout/stderr unredirected so the [sudo] password prompt is visible,
+    # matching the ensure_venv_package flow above.
+    $SUDO apt-get update -y \
+        || warn "apt-get update failed; continuing anyway"
+    $SUDO apt-get install -y gawk \
+        || warn "apt-get install failed for gawk"
+
+    if command -v gawk &>/dev/null; then
+        info "gawk installed"
+        return 0
+    fi
+
+    warn "gawk still missing - camera probe will fail (\"No camera detected\")."
+    warn "  Manual: sudo apt install gawk"
+    return 1
+}
+
+ensure_probe_deps || true
 ensure_capture_deps || true
 ensure_i2c_group || true
 
